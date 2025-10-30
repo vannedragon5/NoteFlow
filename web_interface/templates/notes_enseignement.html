@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+
+{% block title %}Gestion des Notes - {{ enseignement.nom_matiere }} - {{ enseignement.nom_classe }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+    <h1 class="h2">Gestion des Notes</h1>
+    <div class="btn-toolbar mb-2 mb-md-0">
+        <a href="{{ url_for('main.dashboard') }}" class="btn btn-sm btn-outline-secondary mr-2">Retour au Tableau de Bord</a>
+        <button id="saveToDbButton" class="btn btn-sm btn-success">Enregistrer dans la Base de Données</button>
+    </div>
+</div>
+
+<h4>Matière: <span id="nomMatiere">{{ enseignement.nom_matiere }}</span></h4>
+<h4>Classe: <span id="nomClasse">{{ enseignement.nom_classe }}</span></h4>
+<input type="hidden" id="enseignementId" value="{{ enseignement.enseignement_id }}">
+
+<div class="my-3">
+    <strong>Semestre:</strong>
+    <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="semestreOptions" id="semestreS1" value="S1" checked>
+        <label class="form-check-label" for="semestreS1">S1</label>
+    </div>
+    <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="semestreOptions" id="semestreS2" value="S2">
+        <label class="form-check-label" for="semestreS2">S2</label>
+    </div>
+    <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="semestreOptions" id="semestreS3" value="S3">
+        <label class="form-check-label" for="semestreS3">S3</label>
+    </div>
+</div>
+
+<div id="statusMessages" class="mb-3"></div>
+
+<div class="table-responsive">
+    <table class="table table-bordered table-hover table-sm" id="notesTable">
+        <thead>
+            <tr>
+                <th style="min-width: 150px;">Nom de l'Élève</th>
+                {% for eval_type in evaluation_types %}
+                <th class="text-center" style="min-width: 80px;">{{ eval_type }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% if eleves %}
+                {% for eleve in eleves %}
+                <tr data-eleve-id="{{ eleve.id }}">
+                    <td>{{ eleve.nom_complet }}</td>
+                    {% for eval_type in evaluation_types %}
+                    <td>
+                        <input type="number" class="form-control form-control-sm note-input" 
+                               data-eleve-id="{{ eleve.id }}" 
+                               data-eval-type="{{ eval_type }}" 
+                               min="0" max="20" step="0.25">
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            {% else %}
+            <tr>
+                <td colspan="{{ evaluation_types|length + 1 }}" class="text-center">Aucun élève dans cette classe.</td>
+            </tr>
+            {% endif %}
+        </tbody>
+    </table>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const enseignementId = document.getElementById('enseignementId').value;
+    let currentSemestre = document.querySelector('input[name="semestreOptions"]:checked').value;
+    const notesTableBody = document.getElementById('notesTable').querySelector('tbody');
+    const statusMessagesDiv = document.getElementById('statusMessages');
+
+    function getLocalStorageKey() {
+        return `notesCache_E${enseignementId}_S${currentSemestre}`;
+    }
+
+    function displayMessage(message, type = 'info') {
+        const alertClass = type === 'error' ? 'alert-danger' : (type === 'success' ? 'alert-success' : 'alert-info');
+        statusMessagesDiv.innerHTML = `<div class="alert ${alertClass}" role="alert">${message}</div>`;
+        setTimeout(() => { statusMessagesDiv.innerHTML = ''; }, 5000);
+    }
+
+    async function loadNotesFromServer() {
+        try {
+            const response = await fetch(`/api/enseignement/${enseignementId}/semestre/${currentSemestre}/notes`);
+            if (!response.ok) {
+                throw new Error(`Erreur serveur: ${response.status}`);
+            }
+            const notesData = await response.json(); // { eleve_id: { type_eval: {note: N}, ... }, ... }
+            populateTableWithNotes(notesData);
+            displayMessage('Notes chargées depuis le serveur.', 'info');
+        } catch (error) {
+            console.error('Erreur lors du chargement des notes:', error);
+            displayMessage(`Erreur lors du chargement des notes: ${error.message}`, 'error');
+            clearTableNotes();
+        }
+    }
+
+    function populateTableWithNotes(notesData) {
+        document.querySelectorAll('.note-input').forEach(input => {
+            const eleveId = input.dataset.eleveId;
+            const evalType = input.dataset.evalType;
+            if (notesData[eleveId] && notesData[eleveId][evalType]) {
+                input.value = notesData[eleveId][evalType].note;
+            } else {
+                input.value = '';
+            }
+        });
+    }
+    
+    function clearTableNotes() {
+        document.querySelectorAll('.note-input').forEach(input => input.value = '');
+    }
+
+    function loadNotesFromLocalStorage() {
+        const storedNotes = localStorage.getItem(getLocalStorageKey());
+        if (storedNotes) {
+            const notesData = JSON.parse(storedNotes);
+            populateTableWithNotes(notesData);
+            displayMessage('Notes non enregistrées chargées depuis la session précédente. N\'oubliez pas d\'enregistrer dans la base de données.', 'warning');
+            return true;
+        }
+        return false;
+    }
+
+    function saveNotesToLocalStorage() {
+        let notesToStore = {};
+        document.querySelectorAll('.note-input').forEach(input => {
+            const eleveId = input.dataset.eleveId;
+            const evalType = input.dataset.evalType;
+            if (!notesToStore[eleveId]) {
+                notesToStore[eleveId] = {};
+            }
+            // Stocker la note même si elle est vide, pour pouvoir la supprimer de la DB plus tard
+            notesToStore[eleveId][evalType] = { note: input.value }; // Structure attendue par populateTable
+        });
+        localStorage.setItem(getLocalStorageKey(), JSON.stringify(notesToStore));
+        console.log('Notes sauvegardées dans localStorage pour', getLocalStorageKey());
+    }
+
+    // Initial load
+    if (!loadNotesFromLocalStorage()) {
+        loadNotesFromServer();
+    }
+
+    // Event listeners
+    document.querySelectorAll('input[name="semestreOptions"]').forEach(radio => {
+        radio.addEventListener('change', function() {
+            currentSemestre = this.value;
+            clearTableNotes(); // Important pour ne pas mélanger les notes
+            if (!loadNotesFromLocalStorage()) {
+                loadNotesFromServer();
+            }
+        });
+    });
+
+    notesTableBody.addEventListener('input', function(event) {
+        if (event.target.classList.contains('note-input')) {
+            saveNotesToLocalStorage();
+        }
+    });
+
+    document.getElementById('saveToDbButton').addEventListener('click', async function() {
+        let notesPayload = {}; // Format: { eleve_id: { type_evaluation: note_value_str, ... }, ... }
+        document.querySelectorAll('.note-input').forEach(input => {
+            const eleveId = input.dataset.eleveId;
+            const evalType = input.dataset.evalType;
+            if (!notesPayload[eleveId]) {
+                notesPayload[eleveId] = {};
+            }
+            notesPayload[eleveId][evalType] = input.value; // Juste la valeur pour le payload POST
+        });
+
+        try {
+            const response = await fetch(`/api/enseignement/${enseignementId}/semestre/${currentSemestre}/notes`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    // CSRF token si nécessaire (Flask-WTF)
+                },
+                body: JSON.stringify(notesPayload)
+            });
+            const result = await response.json();
+            if (response.ok && result.status === 'success') {
+                displayMessage(result.message, 'success');
+                localStorage.removeItem(getLocalStorageKey()); // Nettoyer après sauvegarde réussie
+            } else {
+                displayMessage(result.message || 'Erreur lors de la sauvegarde.', 'error');
+                if(result.errors) console.error("Détails erreurs:", result.errors);
+            }
+        } catch (error) {
+            console.error('Erreur AJAX:', error);
+            displayMessage(`Erreur de communication avec le serveur: ${error.message}`, 'error');
+        }
+    });
+});
+</script>
+{% endblock %}

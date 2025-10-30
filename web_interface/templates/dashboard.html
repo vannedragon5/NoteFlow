@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Tableau de Bord - NoteFlow{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+    <h1 class="h2">Tableau de Bord</h1>
+    <div class="btn-toolbar mb-2 mb-md-0">
+        <a href="{{ url_for('auth.logout') }}" class="btn btn-sm btn-outline-secondary">Déconnexion</a>
+    </div>
+</div>
+
+<p>Bienvenue, {{ current_user.nom_complet }} !</p>
+
+<h2>Vos Classes et Matières</h2>
+{% if enseignements %}
+    <ul class="list-group">
+        {% for ens in enseignements %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+                {{ ens.nom_matiere }} - {{ ens.nom_classe }}
+                {# Le lien mènera à une future page de gestion des notes pour cet enseignement #}
+                {# Nous utiliserons ens.enseignement_id pour construire l'URL #}
+                <a href="{{ url_for('main.gerer_notes_enseignement', enseignement_id=ens.enseignement_id) }}" class="btn btn-sm btn-info">
+                    Gérer les notes
+                </a>
+            </li>
+        {% endfor %}
+    </ul>
+{% else %}
+    <p>Vous n'êtes assigné à aucun enseignement pour le moment.</p>
+{% endif %}
+{% endblock %}
